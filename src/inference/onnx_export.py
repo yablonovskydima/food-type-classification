@@ -1,6 +1,9 @@
+import contextlib
 import hashlib
+import io
 import json
 import platform
+import shutil
 import tempfile
 import time
 from collections.abc import Callable
@@ -44,6 +47,7 @@ def load_export_model(
         "std": list(std),
         "resize_size": int(round(image_size * 256 / 224)),
         "checkpoint_sha256": checkpoint_hash,
+        **{key: saved[key] for key in ("experiment", "epoch", "metrics") if key in saved},
     }
 
 
@@ -108,11 +112,12 @@ def export_checkpoint(
     threads: int = 1,
     warmup: int = 5,
     iterations: int = 30,
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     if threads < 1 or warmup < 1 or iterations < 1:
         raise ValueError("Threads, warmup and benchmark iterations must be positive")
     output_dir = Path(output_dir)
-    if output_dir.exists():
+    if output_dir.exists() and not overwrite:
         raise FileExistsError(f"Export directory already exists: {output_dir}")
     model, metadata = load_export_model(Path(checkpoint), image_size, normalization)
     size = metadata["image_size"]
@@ -124,17 +129,19 @@ def export_checkpoint(
             staging = Path(staging)
             path = staging / "model.onnx"
             example = torch.zeros(2, 3, size, size)
-            torch.onnx.export(
-                model,
-                (example,),
-                str(path),
-                input_names=["images"],
-                output_names=["logits"],
-                dynamo=True,
-                opset_version=18,
-                external_data=False,
-                dynamic_shapes=({0: torch.export.Dim("batch", min=1)},),
-            )
+            # The exporter prints progress with emoji, which crashes on Windows cp1252 consoles.
+            with contextlib.redirect_stdout(io.StringIO()):
+                torch.onnx.export(
+                    model,
+                    (example,),
+                    str(path),
+                    input_names=["images"],
+                    output_names=["logits"],
+                    dynamo=True,
+                    opset_version=18,
+                    external_data=False,
+                    dynamic_shapes=({0: torch.export.Dim("batch", min=1)},),
+                )
             graph = onnx.load(path)
             onnx.helper.set_model_props(graph, {METADATA_KEY: json.dumps(metadata)})
             onnx.checker.check_model(graph, full_check=True)
@@ -181,8 +188,9 @@ def export_checkpoint(
             (staging / "export_report.json").write_text(
                 json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
             )
-            # Release Windows file handles before moving the completed artifact directory.
             del predictor
+            if output_dir.exists():
+                shutil.rmtree(output_dir)
             staging.rename(output_dir)
             return report
     finally:

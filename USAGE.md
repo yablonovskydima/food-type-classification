@@ -92,12 +92,21 @@ uv run scripts/evaluate.py --checkpoint checkpoints/resnet18_scratch/best.pt --s
 
 ## Prediction
 
+Training exports each model to ONNX (`checkpoints/<experiment>/onnx/model.onnx`); prediction,
+the API, the demo and Docker use that file and do not need PyTorch.
+
 ```bash
 uv run scripts/predict.py --image path/to/dish.jpg
-uv run scripts/predict.py --dir path/to/photos --model checkpoints/resnet18_pretrained/best.pt
+uv run scripts/predict.py --dir path/to/photos --model checkpoints/resnet18_pretrained/onnx/model.onnx
 ```
 
-Options: `--top-k N`, `--json`, `--device cpu|cuda`. `--model` also accepts an exported `model.onnx`.
+Options: `--top-k N`, `--json`.
+
+To export a checkpoint manually (e.g. one trained before exports were automatic):
+
+```bash
+uv run scripts/export_onnx.py --checkpoint checkpoints/resnet18_scratch/best.pt --output-dir checkpoints/resnet18_scratch/onnx
+```
 
 ## API
 
@@ -105,7 +114,7 @@ Options: `--top-k N`, `--json`, `--device cpu|cuda`. `--model` also accepts an e
 uv run uvicorn app.api.main:app
 ```
 
-Docs: http://localhost:8000/docs. Another model: set `CHECKPOINT_PATH` before starting.
+Docs: http://localhost:8000/docs. Another model: set `MODEL_PATH` to a `model.onnx` before starting.
 
 ## Demo
 
@@ -113,19 +122,12 @@ Docs: http://localhost:8000/docs. Another model: set `CHECKPOINT_PATH` before st
 uv run streamlit run app/ui/streamlit_app.py
 ```
 
-Opens at http://localhost:8501.
-
-## ONNX export
-
-```bash
-uv run scripts/export_onnx.py --checkpoint checkpoints/resnet18_scratch/best.pt --output-dir checkpoints/onnx_scratch
-uv run scripts/predict.py --image path/to/dish.jpg --model checkpoints/onnx_scratch/model.onnx
-```
+Opens at http://localhost:8501 and lists every `model.onnx` under `checkpoints/`.
 
 ## Docker
 
-Serves the API and demo with the model from `MODEL_CHECKPOINT` in `.env`
-(default `checkpoints/resnet18_scratch/best.pt`).
+Serves the API and demo with the model from `MODEL_PATH` in `.env`
+(default `checkpoints/resnet18_scratch/onnx/model.onnx`). The images contain no PyTorch.
 
 ```bash
 docker compose up --build -d --wait
@@ -147,5 +149,5 @@ Docker images and container smoke test:
 ```bash
 docker build --target api -t food-classifier-api:local .
 docker build --target demo -t food-classifier-demo:local .
-python docker/smoke_test.py
+uv run python docker/smoke_test.py
 ```

@@ -1,6 +1,7 @@
 import argparse
 import json
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -15,9 +16,29 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     )
 
 
+def create_model(root: Path) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import torch
+    from PIL import Image
+
+    from src.data.constants import CLASSES
+    from src.inference.onnx_export import export_checkpoint
+    from src.models import build_model
+
+    checkpoint = root.parent / "best.pt"
+    metadata = {"image_size": 128, "normalization": "food11", "classes": list(CLASSES)}
+    torch.save({"model_state_dict": build_model().state_dict(), "metadata": metadata}, checkpoint)
+    export_dir = root.parent / "onnx"
+    export_checkpoint(checkpoint, export_dir, warmup=1, iterations=1)
+    (export_dir / "model.onnx").replace(root / "model.onnx")
+    Image.new("RGB", (80, 60), "orange").save(root / "photo.png")
+    for path in root.iterdir():
+        path.chmod(0o644)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Exercise API and Streamlit images with a synthetic checkpoint"
+        description="Exercise API and Streamlit images with a synthetic ONNX model"
     )
     parser.add_argument("--api-image", default="food-classifier-api:local")
     parser.add_argument("--demo-image", default="food-classifier-demo:local")
@@ -31,26 +52,7 @@ def main() -> None:
         root = temporary_root / "models"
         root.mkdir()
         root.chmod(0o755)
-        script = (
-            "import torch; from pathlib import Path; from PIL import Image; "
-            "from src.models import build_model; from src.data.constants import CLASSES; "
-            "assert torch.version.cuda is None; assert not Path('/app/.env').exists(); "
-            "torch.save({'model_state_dict':build_model().state_dict(),"
-            "'metadata':{'image_size':128,'normalization':'food11','classes':list(CLASSES)}},"
-            "'/models/best.pt'); Image.new('RGB',(80,60),'orange').save('/models/photo.png')"
-        )
-        docker(
-            "run",
-            "--rm",
-            "--user",
-            "0:0",
-            "--mount",
-            f"type=bind,source={root},target=/models",
-            options.api_image,
-            "python",
-            "-c",
-            script,
-        )
+        create_model(root)
         try:
             docker(
                 "run",
@@ -97,6 +99,13 @@ def main() -> None:
             assert all(0 <= item["probability"] <= 1 for item in prediction["predictions"])
             docker("exec", name, "python", "docker/healthcheck.py")
             docker("exec", name, "python", "-c", "import os; assert os.getuid() != 0")
+            docker(
+                "exec",
+                name,
+                "python",
+                "-c",
+                "import importlib.util as u; assert u.find_spec('torch') is None",
+            )
 
             docker("run", "-d", "--name", no_model_name, options.api_image)
             no_model_check = """
@@ -144,7 +153,7 @@ except urllib.error.HTTPError as error:
                 "--publish",
                 "127.0.0.1::8501",
                 "--env",
-                "CHECKPOINT_DIR=/models",
+                "MODEL_DIR=/models",
                 "--mount",
                 f"type=bind,source={root},target=/models,readonly",
                 options.demo_image,
@@ -168,7 +177,7 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file("app/ui/streamlit_app.py", default_timeout=60).run()
 assert not at.exception
-assert at.selectbox[0].options == ["/models/best.pt"], at.selectbox[0].options
+assert at.selectbox[0].options == ["/models/model.onnx"], at.selectbox[0].options
 assert any("128 px" in caption.value for caption in at.sidebar.caption)
 at.file_uploader[0].upload("photo.png", Path("/models/photo.png").read_bytes(), "image/png").run()
 at.button[0].click().run()
@@ -183,7 +192,7 @@ print("Real Streamlit prediction and Top-5 rerun passed")
             docker("exec", demo_name, "python", "docker/healthcheck.py", "demo")
             docker("exec", demo_name, "python", "-c", "import os; assert os.getuid() != 0")
             print(
-                "Both container smokes passed: CPU weights, readiness, API upload, "
+                "Both container smokes passed: ONNX model without PyTorch, readiness, API upload, "
                 "demo prediction, non-root and missing-checkpoint handling"
             )
         except Exception:

@@ -63,6 +63,12 @@ def test_pipeline_trains_and_evaluates(
     metrics = json.loads((reports_in_tmp / "tiny" / "validation" / "metrics.json").read_text())
     assert metrics["run"]["split"] == "validation"
 
+    from src.inference.onnx_predictor import load_onnx_model
+
+    exported = load_onnx_model(run_dir / "onnx" / "model.onnx")
+    assert exported.image_size == 32
+    assert exported.metadata["epoch"] == summary["best_epoch"]
+
     output = capsys.readouterr().out
     assert "=== Results ===" in output and "Training time" in output
 

@@ -1,5 +1,3 @@
-"""Train a model from a YAML config and evaluate it on the validation split."""
-
 import argparse
 import os
 import sys
@@ -10,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.evaluation.pipeline import evaluate_checkpoint  # noqa: E402
+from src.inference.onnx_export import export_checkpoint  # noqa: E402
+from src.inference.onnx_predictor import onnx_dir_for  # noqa: E402
 from src.training.checkpoint import BEST_CHECKPOINT, LAST_CHECKPOINT  # noqa: E402
 from src.training.config import TrainConfig, load_config  # noqa: E402
 from src.training.trainer import check_processed_data, fit, select_device  # noqa: E402
@@ -69,6 +69,10 @@ def run(options: argparse.Namespace) -> None:
         limit_batches=options.limit_batches,
     )
 
+    onnx_dir = onnx_dir_for(run_dir / BEST_CHECKPOINT)
+    print(f"Exporting {run_dir / BEST_CHECKPOINT} to ONNX...")
+    export_checkpoint(run_dir / BEST_CHECKPOINT, onnx_dir, overwrite=True)
+
     metrics = None
     if not options.no_eval:
         output_dir = report_dir(config)
@@ -101,6 +105,7 @@ def run(options: argparse.Namespace) -> None:
         print(f"Val top-3 acc:   {metrics['top3_accuracy']:.4f}")
         print(f"Reports:         {output_dir}")
     print(f"Best model:      {run_dir / BEST_CHECKPOINT}")
+    print(f"ONNX model:      {onnx_dir / 'model.onnx'} (used by the API, demo and CLI)")
     print(f"Run summary:     {run_dir / 'summary.json'}")
     print(f"Curves:          uv run tensorboard --logdir {config.run_log_dir}")
 

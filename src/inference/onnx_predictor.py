@@ -6,6 +6,32 @@ import onnxruntime as ort
 from PIL import Image
 
 METADATA_KEY = "food11"
+DEFAULT_MODEL = Path("checkpoints") / "resnet18_scratch" / "onnx" / "model.onnx"
+
+
+def onnx_dir_for(checkpoint: str | Path) -> Path:
+    return Path(checkpoint).parent / "onnx"
+
+
+def load_onnx_model(path: str | Path) -> "OnnxFoodPredictor":
+    path = Path(path)
+    if path.suffix != ".onnx":
+        raise ValueError(
+            f"{path} is not an ONNX model. Export it first: uv run scripts/export_onnx.py "
+            f"--checkpoint {path} --output-dir {onnx_dir_for(path)}"
+        )
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Model not found: {path}. Train a model with `uv run scripts/train.py` "
+            "(it exports checkpoints/<experiment>/onnx/model.onnx) or export a checkpoint "
+            "with `uv run scripts/export_onnx.py`."
+        )
+    try:
+        return OnnxFoodPredictor(path)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(f"Could not load {path}: {error}") from error
 
 
 class OnnxFoodPredictor:
@@ -26,6 +52,7 @@ class OnnxFoodPredictor:
         self._validate_metadata()
         self.classes = tuple(self.metadata["classes"])
         self.image_size = self.metadata["image_size"]
+        self.normalization = self.metadata.get("normalization", "unknown")
         self.mean = np.asarray(self.metadata["mean"], dtype=np.float32)
         self.std = np.asarray(self.metadata["std"], dtype=np.float32)
 
