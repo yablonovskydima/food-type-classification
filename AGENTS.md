@@ -59,6 +59,10 @@ university project that shows the full ML workflow end to end.
   metadata (`src/inference/checkpoints.py` for `.pt`, the embedded ONNX metadata for `.onnx`),
   never from extra arguments. There is no fallback to random or ImageNet-only weights; a `.pt`
   path gives an error with the export command. Uploads are decoded with `src/inference/images.py`.
+- **Release:** both `model.onnx` files are assets of the `v1.0` GitHub Release
+  (`resnet18_scratch.onnx`, `resnet18_pretrained.onnx`). `scripts/download_model.py` (standard
+  library only) puts them into `checkpoints/<experiment>/onnx/` and checks SHA-256; a new release
+  needs new hashes and tag in that script.
 - **Docker:** CPU images for API and demo without PyTorch (`Dockerfile`, `compose.yaml`); the
   ONNX model is mounted read-only as `/models/model.onnx`. Compose reads `MODEL_PATH` and ports
   from `.env`. The smoke test (`uv run python docker/smoke_test.py`) exports a random model on
@@ -82,6 +86,8 @@ university project that shows the full ML workflow end to end.
 9. ✅ Docker images, Compose, smoke tests (#14)
 10. ✅ Hyper-parameter tuning tooling (#10) — `scripts/tune.py` + `configs/tuning/scratch.yaml`;
     running the sweep (~1.5 h) is optional and has not been done
+11. ⏳ Release `v1.0`: `scripts/download_model.py` done; tag and GitHub Release are published by
+    hand
 
 Tasks are tracked as GitHub issues; reference the issue in the PR.
 
@@ -90,7 +96,7 @@ Tasks are tracked as GitHub issues; reference the issue in the PR.
 ```
 configs/        experiment configs (YAML); tuning/ holds sweep files
 scripts/        every user-facing command: download_data, prepare_data, compute_stats, train,
-                compare_runs, tune, evaluate, predict, export_onnx
+                compare_runs, tune, evaluate, predict, export_onnx, download_model
 src/
   data/         dataset, transforms, dataloaders (training + validation only), class balance
   models/       ResNet-18 factory
