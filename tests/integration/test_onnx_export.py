@@ -197,3 +197,23 @@ def test_export_cli_reports_missing_checkpoint(tmp_path: Path, capsys, load_scri
         == 1
     )
     assert "Export failed" in capsys.readouterr().err
+
+
+def test_overwrite_replaces_previous_export(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "best.pt"
+    metadata = {
+        "image_size": 64,
+        "normalization": "food11",
+        "epoch": 5,
+        "metrics": {"macro_f1": 0.7},
+    }
+    torch.save({"model_state_dict": build_model().state_dict(), "metadata": metadata}, checkpoint)
+    output = tmp_path / "onnx"
+    export_checkpoint(checkpoint, output, warmup=1, iterations=1)
+    with pytest.raises(FileExistsError):
+        export_checkpoint(checkpoint, output, warmup=1, iterations=1)
+    report = export_checkpoint(checkpoint, output, warmup=1, iterations=1, overwrite=True)
+    assert report["metadata"]["epoch"] == 5
+    predictor = OnnxFoodPredictor(output / "model.onnx")
+    assert predictor.metadata["metrics"] == {"macro_f1": 0.7}
+    assert predictor.normalization == "food11"

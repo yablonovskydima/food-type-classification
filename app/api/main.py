@@ -6,23 +6,22 @@ from typing import Annotated
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, status
 
 from app.api.schemas import HealthResponse, PredictionItem, PredictResponse
-from src.inference.checkpoints import DEFAULT_CHECKPOINT
 from src.inference.images import decode_uploaded_image
-from src.inference.predictor import FoodPredictor
+from src.inference.onnx_predictor import DEFAULT_MODEL, OnnxFoodPredictor, load_onnx_model
 
-predictor: FoodPredictor | None = None
+predictor: OnnxFoodPredictor | None = None
 load_error: str | None = None
 
 
-def checkpoint_path() -> Path:
-    return Path(os.getenv("CHECKPOINT_PATH", str(DEFAULT_CHECKPOINT)))
+def model_path() -> Path:
+    return Path(os.getenv("MODEL_PATH", str(DEFAULT_MODEL)))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global predictor, load_error
     try:
-        predictor, load_error = FoodPredictor(checkpoint_path=checkpoint_path()), None
+        predictor, load_error = load_onnx_model(model_path()), None
     except (OSError, ValueError, RuntimeError) as error:
         predictor, load_error = None, str(error)
     yield
@@ -41,7 +40,7 @@ def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok",
         model_loaded=predictor is not None,
-        checkpoint=str(checkpoint_path()),
+        model=str(model_path()),
         error=load_error,
     )
 

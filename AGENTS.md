@@ -52,12 +52,17 @@ university project that shows the full ML workflow end to end.
   image size, normalisation, epoch, val metrics), `last.pt` (for `--resume`), `history.json`,
   `summary.json`; `runs/<experiment>/` TensorBoard; `reports/` evaluation and comparison output.
   A run is never overwritten; resuming requires the same config.
-- **Using models:** all checkpoint loading goes through `src/inference/checkpoints.py`;
-  preprocessing comes from the checkpoint metadata, never from extra arguments. CLI, API and
-  demo require a trained checkpoint and never fall back to random or ImageNet-only weights.
-  Uploads are decoded with `src/inference/images.py`.
-- **Docker:** CPU images for API and demo (`Dockerfile`, `compose.yaml`); the checkpoint is
-  mounted read-only as `/models/best.pt`. Compose reads `MODEL_CHECKPOINT` and ports from `.env`.
+- **Using models:** PyTorch is only for training and evaluation. `scripts/train.py` exports
+  `best.pt` to `checkpoints/<experiment>/onnx/model.onnx` (parity-checked against PyTorch);
+  the predict CLI, API and demo load only ONNX models via `load_onnx_model` in
+  `src/inference/onnx_predictor.py` and must not import torch. Preprocessing comes from the model
+  metadata (`src/inference/checkpoints.py` for `.pt`, the embedded ONNX metadata for `.onnx`),
+  never from extra arguments. There is no fallback to random or ImageNet-only weights; a `.pt`
+  path gives an error with the export command. Uploads are decoded with `src/inference/images.py`.
+- **Docker:** CPU images for API and demo without PyTorch (`Dockerfile`, `compose.yaml`); the
+  ONNX model is mounted read-only as `/models/model.onnx`. Compose reads `MODEL_PATH` and ports
+  from `.env`. The smoke test (`uv run python docker/smoke_test.py`) exports a random model on
+  the host and checks that torch is absent from the image.
 - **GPU:** on Windows `uv` installs the CUDA 13.2 PyTorch build (`[tool.uv.sources]`).
 
 ## Plan and status
@@ -65,13 +70,15 @@ university project that shows the full ML workflow end to end.
 1. ✅ Setup, dataset download, processing, EDA notebook
 2. ✅ Data pipeline and class-imbalance handling (#4, #5); loss vs sampler comparison not run yet
 3. ✅ Model factory (#6), training loop (#7)
-4. ✅ Train ResNet-18 from scratch (#8) — first run early-stopped at epoch 44/80 (val macro-F1
-   0.720); full 80-epoch rerun pending, then fill the README results
+4. ✅ Train ResNet-18 from scratch (#8) — full 80 epochs: val macro-F1 0.862 (the earlier
+   early-stopped run, 0.720, is kept in `checkpoints/_archive/`)
 5. ✅ Pretrained reference (#9) — val macro-F1 0.917, accuracy 0.915; comparison chart via
    `compare_runs.py`
-6. ⬜ Final test-split evaluation and error analysis (confusion matrix, Grad-CAM) for both models
+6. ✅ Final test-split evaluation, done once per model: scratch macro-F1 0.872 / accuracy 0.866,
+   pretrained 0.923 / 0.919; results and error analysis in the README. Do not re-run on the
+   test split for these models
 7. ✅ Inference CLI, FastAPI, Streamlit demo (#11, #13, #22), checked with trained checkpoints
-8. ✅ ONNX export (#12) — not used by the API/demo yet
+8. ✅ ONNX export (#12) and ONNX Runtime serving for CLI, API, demo and Docker (#37)
 9. ✅ Docker images, Compose, smoke tests (#14)
 10. ✅ Hyper-parameter tuning tooling (#10) — `scripts/tune.py` + `configs/tuning/scratch.yaml`;
     running the sweep (~1.5 h) is optional and has not been done

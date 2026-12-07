@@ -21,18 +21,27 @@ How to run everything: **[USAGE.md](USAGE.md)**.
   strength, MixUp/CutMix) compared on validation macro-F1; `configs/tuning/scratch.yaml`.
 - **Evaluation** — accuracy, top-3, macro-F1, per-class precision/recall/ROC-AUC, confusion
   matrix and Grad-CAM of the most confident mistakes. The test split is used once per final model.
-- **Serving** — command-line prediction, FastAPI service, Streamlit demo, Docker images, ONNX export.
+- **Serving** — every trained model is exported to ONNX; the command-line prediction, FastAPI
+  service, Streamlit demo and Docker images run it with ONNX Runtime, without PyTorch
+  (same predictions, ~1.5x faster on CPU).
 
 ## Results
 
-Validation split, best epoch by macro-F1 (RTX 3050).
+Trained on an RTX 3050; best epoch chosen by validation macro-F1. Test = held-out split
+(2,783 images), evaluated once per final model.
 
-| Model | Training time | Epochs (best) | Val accuracy | Val top-3 | Val macro-F1 |
-|-------|---------------|---------------|--------------|-----------|--------------|
-| ResNet-18 from scratch | — | — | — | — | — |
-| ResNet-18 ImageNet-pretrained | 10.2 min | 25 (22) | 0.915 | 0.981 | 0.917 |
+| Model | Training time | Epochs (best) | Val macro-F1 | Test accuracy | Test top-3 | Test macro-F1 |
+|-------|---------------|---------------|--------------|---------------|------------|---------------|
+| ResNet-18 from scratch | 28.6 min | 80 (80) | 0.862 | 0.866 | 0.961 | **0.872** |
+| ResNet-18 ImageNet-pretrained | 10.2 min | 25 (22) | 0.917 | 0.919 | 0.979 | **0.923** |
 
-The from-scratch row is filled in after its full 80-epoch run.
+- Pretraining adds ~5 points of macro-F1 and reaches the from-scratch result after the first
+  epoch, in about a third of the training time.
+- Hardest classes for both models: Bread, Dessert, Dairy product. Most frequent mistakes:
+  Egg → Bread (golden fried surfaces), Dessert → Dairy product (ice cream vs yogurt),
+  Dessert → Soup/Meat. Grad-CAM shows the models look at the food, not the plate or background.
+- An earlier from-scratch run stopped early at epoch 44/80 reached only 0.720 val macro-F1:
+  OneCycle gains most in its final low learning-rate epochs, so early stopping is off for it.
 
 ## Project structure
 

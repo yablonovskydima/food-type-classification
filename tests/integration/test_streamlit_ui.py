@@ -21,23 +21,23 @@ def image_bytes(color: str = "orange") -> bytes:
 
 
 @pytest.fixture
-def checkpoint_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def model_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = tmp_path / "checkpoints"
     directory.mkdir()
-    monkeypatch.setenv("CHECKPOINT_DIR", str(directory))
-    monkeypatch.delenv("CHECKPOINT_PATH", raising=False)
+    monkeypatch.setenv("MODEL_DIR", str(directory))
+    monkeypatch.delenv("MODEL_PATH", raising=False)
     return directory
 
 
-def add_checkpoint(checkpoint_dir: Path, experiment: str = "resnet18_scratch") -> Path:
-    path = checkpoint_dir / experiment / "best.pt"
+def add_model(model_dir: Path, experiment: str = "resnet18_scratch") -> Path:
+    path = model_dir / experiment / "onnx" / "model.onnx"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"stub checkpoint")
+    path.write_bytes(b"stub model")
     return path
 
 
 @pytest.fixture
-def make_app(checkpoint_dir: Path):
+def make_app(model_dir: Path):
     st.cache_resource.clear()
     yield lambda: AppTest.from_file(str(APP_FILE), default_timeout=20).run()
     st.cache_resource.clear()
@@ -49,8 +49,8 @@ class PredictorStub:
     normalization = "food11"
     metadata = {"epoch": 42, "metrics": {"macro_f1": 0.8123}}
 
-    def __init__(self, **kwargs):
-        PredictorStub.calls.append(kwargs)
+    def __init__(self, path):
+        PredictorStub.calls.append(path)
 
     def predict_image(self, image, top_k):
         assert image.mode == "RGB"
@@ -70,11 +70,11 @@ class PredictorStub:
 @pytest.fixture
 def predictor_stub(monkeypatch: pytest.MonkeyPatch) -> type[PredictorStub]:
     PredictorStub.calls = []
-    monkeypatch.setattr("src.inference.predictor.FoodPredictor", PredictorStub)
+    monkeypatch.setattr("src.inference.onnx_predictor.load_onnx_model", PredictorStub)
     return PredictorStub
 
 
-def test_ui_requires_trained_checkpoint(make_app: AppFactory) -> None:
+def test_ui_requires_trained_model(make_app: AppFactory) -> None:
     app = make_app()
     assert not app.exception
     assert "No trained model found" in app.info[0].value
@@ -84,35 +84,35 @@ def test_ui_requires_trained_checkpoint(make_app: AppFactory) -> None:
     assert not app.metric
 
 
-def test_only_best_checkpoints_are_listed(
+def test_only_onnx_models_are_listed(
     make_app: AppFactory,
-    checkpoint_dir: Path,
+    model_dir: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     predictor_stub: type[PredictorStub],
 ) -> None:
-    add_checkpoint(checkpoint_dir, "resnet18_scratch")
-    add_checkpoint(checkpoint_dir, "resnet18_pretrained")
-    (checkpoint_dir / "resnet18_scratch" / "last.pt").write_bytes(b"training state")
-    env_checkpoint = tmp_path / "elsewhere.pt"
-    env_checkpoint.write_bytes(b"stub")
-    monkeypatch.setenv("CHECKPOINT_PATH", str(env_checkpoint))
+    add_model(model_dir, "resnet18_scratch")
+    add_model(model_dir, "resnet18_pretrained")
+    (model_dir / "resnet18_scratch" / "best.pt").write_bytes(b"pytorch weights")
+    env_model = tmp_path / "elsewhere.onnx"
+    env_model.write_bytes(b"stub")
+    monkeypatch.setenv("MODEL_PATH", str(env_model))
 
     app = make_app()
 
     options = app.selectbox[0].options
     assert len(options) == 3
-    assert options[0].endswith("elsewhere.pt")  # CHECKPOINT_PATH is preselected
-    assert not any(option.endswith("last.pt") for option in options)
+    assert options[0].endswith("elsewhere.onnx")
+    assert all(option.endswith(".onnx") for option in options)
     assert not app.info
 
 
-def test_preprocessing_comes_from_the_checkpoint(
-    make_app: AppFactory, checkpoint_dir: Path, predictor_stub: type[PredictorStub]
+def test_preprocessing_comes_from_the_model(
+    make_app: AppFactory, model_dir: Path, predictor_stub: type[PredictorStub]
 ) -> None:
-    add_checkpoint(checkpoint_dir)
+    add_model(model_dir)
     app = make_app()
-    assert [box.label for box in app.selectbox] == ["Trained model", "Device"]
+    assert [box.label for box in app.selectbox] == ["Trained model"]
     description = " ".join(caption.value for caption in app.sidebar.caption)
     assert "224 px" in description and "food11" in description
     assert "epoch 42" in description and "0.812" in description
@@ -127,9 +127,9 @@ def test_ui_rejects_invalid_image(make_app: AppFactory) -> None:
 
 
 def test_prediction_persists_topk_reruns_and_invalidates_on_input_changes(
-    make_app: AppFactory, checkpoint_dir: Path, predictor_stub: type[PredictorStub]
+    make_app: AppFactory, model_dir: Path, predictor_stub: type[PredictorStub]
 ) -> None:
-    checkpoint = add_checkpoint(checkpoint_dir)
+    model = add_model(model_dir)
     app = make_app()
     app.file_uploader[0].upload("dish.png", image_bytes(), "image/png").run()
     app.button[0].click().run()
@@ -149,24 +149,24 @@ def test_prediction_persists_topk_reruns_and_invalidates_on_input_changes(
     assert app.metric[0].value == "Rice"
     assert len(predictor_stub.calls) == 1  # The model is cached, not reloaded per photo.
 
-    checkpoint.write_bytes(b"retrained checkpoint")
+    model.write_bytes(b"re-exported model")
     app.run()
     assert not app.metric
-    assert len(predictor_stub.calls) == 2  # A retrained best.pt is loaded again.
+    assert len(predictor_stub.calls) == 2
 
 
-def test_ui_shows_checkpoint_load_failure_reason(
-    make_app: AppFactory, checkpoint_dir: Path, monkeypatch: pytest.MonkeyPatch
+def test_ui_shows_model_load_failure_reason(
+    make_app: AppFactory, model_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken_predictor(**kwargs):
-        raise RuntimeError("incompatible state dict")
+    def broken_model(path):
+        raise ValueError("invalid ONNX graph")
 
-    monkeypatch.setattr("src.inference.predictor.FoodPredictor", broken_predictor)
-    add_checkpoint(checkpoint_dir)
+    monkeypatch.setattr("src.inference.onnx_predictor.load_onnx_model", broken_model)
+    add_model(model_dir)
     app = make_app()
     assert not app.exception
     assert "could not be loaded" in app.error[0].value
-    assert "incompatible state dict" in app.error[0].value
+    assert "invalid ONNX graph" in app.error[0].value
     app.file_uploader[0].upload("dish.png", image_bytes(), "image/png").run()
     assert app.button[0].disabled
     assert not app.metric

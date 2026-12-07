@@ -15,5 +15,5 @@ class PredictResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
-    checkpoint: str
+    model: str
     error: str | None = None

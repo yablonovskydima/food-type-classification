@@ -86,7 +86,7 @@ def test_cli_argument_parsing(predict) -> None:
     assert args.image == Path("dish.jpg")
     assert args.top_k == 5
     assert args.json_output is True
-    assert args.model.parts[-3:] == ("checkpoints", "resnet18_scratch", "best.pt")
+    assert args.model.parts[-4:] == ("checkpoints", "resnet18_scratch", "onnx", "model.onnx")
 
 
 def test_format_text_output(predict) -> None:
@@ -101,31 +101,31 @@ def test_format_text_output(predict) -> None:
 
 
 def test_cli_execution_with_image(
-    predict, mock_checkpoint: Path, mock_image: Path, capsys: pytest.CaptureFixture[str]
+    predict, onnx_model: Path, mock_image: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    args = ["--image", str(mock_image), "--model", str(mock_checkpoint), "--device", "cpu"]
+    args = ["--image", str(mock_image), "--model", str(onnx_model)]
     assert predict.main([*args, "--top-k", "2"]) == 0
     assert "sample_food.jpg" in capsys.readouterr().out
 
 
 def test_cli_execution_with_json(
-    predict, mock_checkpoint: Path, mock_image: Path, capsys: pytest.CaptureFixture[str]
+    predict, onnx_model: Path, mock_image: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    args = ["--image", str(mock_image), "--model", str(mock_checkpoint), "--device", "cpu"]
+    args = ["--image", str(mock_image), "--model", str(onnx_model)]
     assert predict.main([*args, "--top-k", "2", "--json"]) == 0
     parsed = json.loads(capsys.readouterr().out)
     assert len(parsed["sample_food.jpg"]) == 2
 
 
 def test_cli_predicts_a_folder(
-    predict, mock_checkpoint: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    predict, onnx_model: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     images = tmp_path / "images"
     images.mkdir()
     for i in range(2):
         Image.new("RGB", (64, 64), color=(i * 20, 50, 100)).save(images / f"test_{i}.jpg")
     (images / "notes.txt").write_text("not a photo")
-    args = ["--dir", str(images), "--model", str(mock_checkpoint), "--device", "cpu", "--json"]
+    args = ["--dir", str(images), "--model", str(onnx_model), "--json"]
     assert predict.main([*args, "--top-k", "2"]) == 0
     parsed = json.loads(capsys.readouterr().out)
     assert set(parsed) == {"test_0.jpg", "test_1.jpg"}
@@ -135,6 +135,13 @@ def test_cli_predicts_a_folder(
 def test_cli_reports_missing_model(
     predict, mock_image: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    args = ["--image", str(mock_image), "--model", str(tmp_path / "missing.pt")]
+    args = ["--image", str(mock_image), "--model", str(tmp_path / "missing.onnx")]
     assert predict.main(args) == 1
-    assert "Prediction failed" in capsys.readouterr().err
+    assert "Model not found" in capsys.readouterr().err
+
+
+def test_cli_rejects_pytorch_checkpoint_with_export_hint(
+    predict, mock_checkpoint: Path, mock_image: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert predict.main(["--image", str(mock_image), "--model", str(mock_checkpoint)]) == 1
+    assert "scripts/export_onnx.py" in capsys.readouterr().err

@@ -1,6 +1,5 @@
 import hashlib
 import os
-import pickle
 import sys
 from pathlib import Path
 
@@ -15,49 +14,42 @@ from src.inference.images import (  # noqa: E402
     MAX_UPLOAD_MB,
     decode_uploaded_image,
 )
-from src.inference.predictor import FoodPredictor  # noqa: E402
+from src.inference.onnx_predictor import OnnxFoodPredictor, load_onnx_model  # noqa: E402
 
-LOAD_ERRORS = (OSError, ValueError, RuntimeError, pickle.UnpicklingError)
+LOAD_ERRORS = (OSError, ValueError, RuntimeError)
 
 
 @st.cache_resource(show_spinner=False, max_entries=2)
-def load_predictor(
-    checkpoint_path: str,
-    checkpoint_version: tuple[int, int],
-    device: str,
-) -> FoodPredictor:
-    # checkpoint_version is only part of the cache key (reloads a retrained best.pt); no "_" prefix.
-    return FoodPredictor(
-        checkpoint_path=checkpoint_path, device=None if device == "auto" else device
-    )
+def load_predictor(model_path: str, model_version: tuple[int, int]) -> OnnxFoodPredictor:
+    return load_onnx_model(model_path)
 
 
 def display_name(category: str) -> str:
     return category.replace("_", " ").title()
 
 
-def find_checkpoints() -> dict[str, Path]:
-    checkpoint_dir = Path(os.getenv("CHECKPOINT_DIR", PROJECT_ROOT / "checkpoints")).expanduser()
+def find_models() -> dict[str, Path]:
+    model_dir = Path(os.getenv("MODEL_DIR", PROJECT_ROOT / "checkpoints")).expanduser()
     paths = []
-    if env_checkpoint := os.getenv("CHECKPOINT_PATH"):
-        paths.append(Path(env_checkpoint).expanduser())
-    if checkpoint_dir.is_dir():
-        paths.extend(sorted(checkpoint_dir.rglob("best.pt")))
+    if env_model := os.getenv("MODEL_PATH"):
+        paths.append(Path(env_model).expanduser())
+    if model_dir.is_dir():
+        paths.extend(sorted(model_dir.rglob("*.onnx")))
 
-    checkpoints: dict[str, Path] = {}
+    models: dict[str, Path] = {}
     for path in paths:
         resolved = path.resolve()
-        if not resolved.is_file() or resolved in checkpoints.values():
+        if not resolved.is_file() or resolved in models.values():
             continue
         try:
             label = str(resolved.relative_to(PROJECT_ROOT))
         except ValueError:
             label = str(resolved)
-        checkpoints[label] = resolved
-    return checkpoints
+        models[label] = resolved
+    return models
 
 
-def checkpoint_version(path: Path) -> tuple[int, int] | None:
+def model_version(path: Path) -> tuple[int, int] | None:
     try:
         stat = path.stat()
     except OSError:
@@ -65,7 +57,7 @@ def checkpoint_version(path: Path) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
-def describe_model(predictor: FoodPredictor) -> str:
+def describe_model(predictor: OnnxFoodPredictor) -> str:
     metadata = getattr(predictor, "metadata", {}) or {}
     parts = [
         f"{getattr(predictor, 'image_size', '?')} px",
@@ -84,21 +76,20 @@ def main() -> None:
     st.title("Food Classifier")
     st.write("Upload a photo to explore the food categories the model recognises.")
 
-    checkpoints = find_checkpoints()
+    models = find_models()
     predictor = None
     with st.sidebar:
         st.header("Food classifier demo")
         st.caption("ResNet-18 · 11 food categories")
-        checkpoint_label = st.selectbox(
-            "Trained model", list(checkpoints), placeholder="No trained model found"
+        model_label = st.selectbox(
+            "Trained model", list(models), placeholder="No trained model found"
         )
-        device = st.selectbox("Device", ["auto", "cpu", "cuda"])
-        checkpoint = checkpoints.get(checkpoint_label) if checkpoint_label else None
-        version = checkpoint_version(checkpoint) if checkpoint is not None else None
+        model = models.get(model_label) if model_label else None
+        version = model_version(model) if model is not None else None
         if version is not None:
             try:
                 with st.spinner("Loading the model…"):
-                    predictor = load_predictor(str(checkpoint), version, device)
+                    predictor = load_predictor(str(model), version)
                 st.caption(describe_model(predictor))
             except LOAD_ERRORS as error:
                 st.error(f"The model could not be loaded.\n\nDetails: {error}")
@@ -107,8 +98,8 @@ def main() -> None:
 
     if version is None:
         st.info(
-            "No trained model found. Train one with `uv run scripts/train.py` "
-            "(it saves `checkpoints/<experiment>/best.pt`) or set `CHECKPOINT_PATH`."
+            "No trained model found. Train one with `uv run scripts/train.py` (it exports "
+            "`checkpoints/<experiment>/onnx/model.onnx`) or set `MODEL_PATH`."
         )
 
     photo_column, result_column = st.columns(2, gap="large")
@@ -141,9 +132,8 @@ def main() -> None:
         )
         result_key = (
             hashlib.sha256(content).hexdigest(),
-            str(checkpoint) if checkpoint is not None else "",
+            str(model) if model is not None else "",
             version,
-            device,
         )
         if st.button("Identify food", type="primary", disabled=predictor is None):
             st.session_state.pop("food_prediction", None)

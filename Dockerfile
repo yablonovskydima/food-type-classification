@@ -10,32 +10,26 @@ RUN python - <<'PY'
 import tomllib
 from pathlib import Path
 packages = tomllib.loads(Path("uv.lock").read_text())["package"]
-roots = {"torch", "torchvision", "numpy", "pillow", "fastapi", "uvicorn", "python-multipart", "streamlit"}
+roots = {"onnxruntime", "numpy", "pillow", "fastapi", "uvicorn", "python-multipart", "streamlit"}
 versions = {}
 for package in packages:
-    name, version = package["name"], package["version"]
-    # The lock also holds Windows CUDA builds (e.g. 2.15.0+cu132); use the plain release.
-    if name in roots and "+" not in version:
-        versions.setdefault(name, set()).add(version)
+    if package["name"] in roots:
+        versions.setdefault(package["name"], set()).add(package["version"])
 missing = roots - versions.keys()
 ambiguous = {name: found for name, found in versions.items() if len(found) != 1}
 if missing or ambiguous:
     raise SystemExit(f"Cannot pick runtime versions: missing={missing} ambiguous={ambiguous}")
-lines = [
-    f"{name}=={found.pop()}{'+cpu' if name in {'torch', 'torchvision'} else ''}"
-    for name, found in sorted(versions.items())
-]
+lines = [f"{name}=={found.pop()}" for name, found in sorted(versions.items())]
 Path("/tmp/runtime.txt").write_text("\n".join(lines))
 PY
 RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache \
-    --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
     --constraint /tmp/constraints.txt --requirement /tmp/runtime.txt
 
 FROM python:3.13-slim-bookworm AS runtime
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    CHECKPOINT_PATH=/models/best.pt
+    MODEL_PATH=/models/model.onnx
 WORKDIR /app
 RUN useradd --create-home --uid 10001 appuser
 COPY --from=builder /opt/venv /opt/venv

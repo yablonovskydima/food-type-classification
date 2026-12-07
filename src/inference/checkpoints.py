@@ -5,7 +5,6 @@ import torch
 
 from src.data.constants import CLASSES, DEFAULT_IMAGE_SIZE
 
-DEFAULT_CHECKPOINT = Path("checkpoints") / "resnet18_scratch" / "best.pt"
 NORMALIZATIONS = ("food11", "imagenet")
 
 
