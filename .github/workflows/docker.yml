@@ -1,0 +1,39 @@
+name: Application containers
+
+on:
+  push:
+    branches: [main, dev]
+    paths: &image-inputs
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - pyproject.toml
+      - uv.lock
+      - src/**
+      - app/**
+      - docker/**
+      - .github/workflows/docker.yml
+  pull_request:
+    branches: [main, dev]
+    paths: *image-inputs
+
+jobs:
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose file
+        run: MODEL_PATH=./README.md docker compose config --quiet
+      - name: Build API image
+        run: docker build --target api -t food-classifier-api:local .
+      - name: Build demo image
+        run: docker build --target demo -t food-classifier-demo:local .
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - name: Install dependencies (to export a test model)
+        run: uv sync --extra app
+      - name: Exercise both containers with a synthetic ONNX model
+        run: uv run python docker/smoke_test.py

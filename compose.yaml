@@ -1,0 +1,30 @@
+x-model: &model
+  volumes:
+    - type: bind
+      source: ${MODEL_PATH:-./checkpoints/resnet18_scratch/onnx/model.onnx}
+      target: /models/model.onnx
+      read_only: true
+      bind:
+        create_host_path: false
+  init: true
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  api:
+    <<: *model
+    build:
+      context: .
+      target: api
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+
+  demo:
+    <<: *model
+    build:
+      context: .
+      target: demo
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8501}:8501"
+    environment:
+      MODEL_DIR: /models

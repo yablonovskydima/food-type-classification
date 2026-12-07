@@ -9,6 +9,7 @@ dependencies = [
     "torch>=2.6",
     "torchvision>=0.21",
     "numpy",
+    "pillow",
     "pyyaml",
     "scikit-learn",
     "matplotlib",
@@ -16,11 +17,31 @@ dependencies = [
     "tensorboard",
     "tqdm",
     "kaggle",
+    "six",  # kaggle 2.x imports it but does not declare it as a dependency
+    "python-dotenv",
 ]
 
 [project.optional-dependencies]
-app = ["gradio", "fastapi", "uvicorn", "python-multipart", "onnx", "onnxruntime", "grad-cam"]
-dev = ["pytest", "ruff", "pre-commit", "jupyter"]
+app = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "streamlit>=1.67.0",
+    "onnx",
+    "onnxruntime",
+    "onnxscript>=0.7.2",
+]
+dev = ["pytest", "ruff", "jupyter"]
+
+# CUDA build of PyTorch on Windows (PyPI only has CPU wheels there).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.setuptools.packages.find]
 include = ["src*"]
