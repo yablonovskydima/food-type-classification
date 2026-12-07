@@ -19,6 +19,18 @@ Check the GPU:
 uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
+## Trained models
+
+Downloads both trained ONNX models from the `v1.0` GitHub Release into `checkpoints/`; enough
+for prediction, the API, the demo and Docker without the dataset or training:
+
+```bash
+uv run --no-project scripts/download_model.py
+uv run --no-project scripts/download_model.py --model resnet18_scratch
+```
+
+Options: `--force` replaces local models.
+
 ## Data
 
 ```bash

@@ -23,7 +23,8 @@ How to run everything: **[USAGE.md](USAGE.md)**.
   matrix and Grad-CAM of the most confident mistakes. The test split is used once per final model.
 - **Serving** — every trained model is exported to ONNX; the command-line prediction, FastAPI
   service, Streamlit demo and Docker images run it with ONNX Runtime, without PyTorch
-  (same predictions, ~1.5x faster on CPU).
+  (same predictions, ~1.5x faster on CPU). Both trained models are published in the `v1.0`
+  GitHub Release and downloaded with `scripts/download_model.py`.
 
 ## Results
 
