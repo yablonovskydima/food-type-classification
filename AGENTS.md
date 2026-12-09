@@ -64,8 +64,9 @@ university project that shows the full ML workflow end to end.
   library only) puts them into `checkpoints/<experiment>/onnx/` and checks SHA-256; a new release
   needs new hashes and tag in that script.
 - **Docker:** CPU images for API and demo without PyTorch (`Dockerfile`, `compose.yaml`); the
-  ONNX model is mounted read-only as `/models/model.onnx`. Compose reads `MODEL_PATH` and ports
-  from `.env`. The smoke test (`uv run python docker/smoke_test.py`) exports a random model on
+  API gets the ONNX model from `MODEL_PATH` mounted read-only as `/models/model.onnx`; the demo
+  gets `checkpoints/` read-only as `/models` and lists every model (scratch first). Compose reads
+  `MODEL_PATH` and ports from `.env`. The smoke test (`uv run python docker/smoke_test.py`) exports a random model on
   the host and checks that torch is absent from the image.
 - **GPU:** on Windows `uv` installs the CUDA 13.2 PyTorch build (`[tool.uv.sources]`).
 

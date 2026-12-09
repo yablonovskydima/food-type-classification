@@ -138,8 +138,9 @@ Opens at http://localhost:8501 and lists every `model.onnx` under `checkpoints/`
 
 ## Docker
 
-Serves the API and demo with the model from `MODEL_PATH` in `.env`
-(default `checkpoints/resnet18_scratch/onnx/model.onnx`). The images contain no PyTorch.
+The API serves the model from `MODEL_PATH` in `.env` (default
+`checkpoints/resnet18_scratch/onnx/model.onnx`); the demo lists every `model.onnx` under
+`checkpoints/`. The images contain no PyTorch.
 
 ```bash
 docker compose up --build -d --wait

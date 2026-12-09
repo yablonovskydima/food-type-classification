@@ -1,5 +1,6 @@
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,8 +33,13 @@ def create_model(root: Path) -> None:
     export_checkpoint(checkpoint, export_dir, warmup=1, iterations=1)
     (export_dir / "model.onnx").replace(root / "model.onnx")
     Image.new("RGB", (80, 60), "orange").save(root / "photo.png")
-    for path in root.iterdir():
-        path.chmod(0o644)
+    checkpoints = root.parent / "checkpoints"
+    for experiment in ("resnet18_scratch", "resnet18_pretrained"):
+        onnx_dir = checkpoints / experiment / "onnx"
+        onnx_dir.mkdir(parents=True)
+        shutil.copyfile(root / "model.onnx", onnx_dir / "model.onnx")
+    for path in [root, *root.iterdir(), checkpoints, *checkpoints.rglob("*")]:
+        path.chmod(0o755 if path.is_dir() else 0o644)
 
 
 def main() -> None:
@@ -154,8 +160,12 @@ except urllib.error.HTTPError as error:
                 "127.0.0.1::8501",
                 "--env",
                 "MODEL_DIR=/models",
+                "--env",
+                "MODEL_PATH=/models/resnet18_scratch/onnx/model.onnx",
                 "--mount",
-                f"type=bind,source={root},target=/models,readonly",
+                f"type=bind,source={root.parent / 'checkpoints'},target=/models,readonly",
+                "--mount",
+                f"type=bind,source={root / 'photo.png'},target=/tmp/photo.png,readonly",
                 options.demo_image,
             )
             demo_port = docker("port", demo_name, "8501/tcp").stdout.strip().split(":")[-1]
@@ -177,15 +187,21 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file("app/ui/streamlit_app.py", default_timeout=60).run()
 assert not at.exception
-assert at.selectbox[0].options == ["/models/model.onnx"], at.selectbox[0].options
+assert at.selectbox[0].options == [
+    "/models/resnet18_scratch/onnx/model.onnx",
+    "/models/resnet18_pretrained/onnx/model.onnx",
+], at.selectbox[0].options
 assert any("128 px" in caption.value for caption in at.sidebar.caption)
-at.file_uploader[0].upload("photo.png", Path("/models/photo.png").read_bytes(), "image/png").run()
+at.file_uploader[0].upload("photo.png", Path("/tmp/photo.png").read_bytes(), "image/png").run()
 at.button[0].click().run()
 assert not at.exception and not at.error
 assert len(at.metric) == 1
 at.radio[0].set_value(5).run()
 assert not at.exception and len(at.metric) == 1
-print("Real Streamlit prediction and Top-5 rerun passed")
+at.selectbox[0].set_value("/models/resnet18_pretrained/onnx/model.onnx").run()
+at.button[0].click().run()
+assert not at.exception and not at.error and len(at.metric) == 1
+print("Real Streamlit prediction, Top-5 rerun and model switch passed")
 """
             result = docker("exec", demo_name, "python", "-c", ui_script)
             print(result.stdout.strip())
