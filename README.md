@@ -7,6 +7,7 @@ Soup, Vegetable/Fruit.
 The main model is **ResNet-18 trained from scratch**. The same architecture fine-tuned from
 **ImageNet weights** is trained as a reference to show what pretraining adds.
 
+Live demo: **[food-type-classification.streamlit.app](https://food-type-classification.streamlit.app/)** ·
 How to run everything: **[USAGE.md](USAGE.md)**.
 
 ## Approach
@@ -22,9 +23,9 @@ How to run everything: **[USAGE.md](USAGE.md)**.
 - **Evaluation** — accuracy, top-3, macro-F1, per-class precision/recall/ROC-AUC, confusion
   matrix and Grad-CAM of the most confident mistakes. The test split is used once per final model.
 - **Serving** — every trained model is exported to ONNX; the command-line prediction, FastAPI
-  service, Streamlit demo and Docker images run it with ONNX Runtime, without PyTorch
-  (same predictions, ~1.5x faster on CPU). Both trained models are published in the `v1.0`
-  GitHub Release and downloaded with `scripts/download_model.py`.
+  service, Streamlit demo (also hosted on Streamlit Community Cloud) and Docker images run it with
+  ONNX Runtime, without PyTorch (same predictions, ~1.5x faster on CPU). Both trained models are
+  published in the `v1.0` GitHub Release and downloaded with `scripts/download_model.py`.
 
 ## Results
 
