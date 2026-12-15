@@ -10,6 +10,8 @@ from streamlit.testing.v1 import AppTest
 from src.data.constants import CLASSES
 
 APP_FILE = Path(__file__).resolve().parents[2] / "app" / "ui" / "streamlit_app.py"
+CLOUD_APP_FILE = Path(__file__).resolve().parents[2] / "app" / "ui" / "cloud_app.py"
+CLOUD_REQUIREMENTS = Path(__file__).resolve().parents[2] / "app" / "ui" / "requirements.txt"
 
 AppFactory = Callable[[], AppTest]
 
@@ -170,3 +172,44 @@ def test_ui_shows_model_load_failure_reason(
     app.file_uploader[0].upload("dish.png", image_bytes(), "image/png").run()
     assert app.button[0].disabled
     assert not app.metric
+
+
+def test_cloud_entrypoint_downloads_released_models_once(
+    model_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    predictor_stub: type[PredictorStub],
+) -> None:
+    downloads: list[tuple[str, bool]] = []
+
+    def fake_download(name: str, force: bool) -> None:
+        downloads.append((name, force))
+        add_model(model_dir, name)
+
+    monkeypatch.setattr("scripts.download_model.download", fake_download)
+    st.cache_resource.clear()
+    try:
+        app = AppTest.from_file(str(CLOUD_APP_FILE), default_timeout=20).run()
+        assert not app.exception
+        assert not app.info
+        assert len(app.selectbox[0].options) == 2
+        assert downloads == [
+            ("resnet18_scratch", False),
+            ("resnet18_pretrained", False),
+        ]
+
+        app.run()
+        assert not app.exception
+        assert len(downloads) == 2
+    finally:
+        st.cache_resource.clear()
+
+
+def test_cloud_requirements_exclude_torch() -> None:
+    lines = [
+        line.strip().lower()
+        for line in CLOUD_REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert any(line.startswith("streamlit") for line in lines)
+    assert any(line.startswith("onnxruntime") for line in lines)
+    assert not any(line.startswith("torch") for line in lines)

@@ -136,6 +136,9 @@ uv run streamlit run app/ui/streamlit_app.py
 
 Opens at http://localhost:8501 and lists every `model.onnx` under `checkpoints/`.
 
+For Streamlit Community Cloud, deploy `app/ui/cloud_app.py` (uses `app/ui/requirements.txt`
+without PyTorch and downloads the `v1.0` ONNX models on startup).
+
 ## Docker
 
 The API serves the model from `MODEL_PATH` in `.env` (default
